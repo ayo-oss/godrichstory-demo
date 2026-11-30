@@ -1,0 +1,331 @@
+// 547-02 스크롤 등장 — 관찰 지점이 요소의 아래쪽 10% 를 넘으면 일어나고, 한 번 보인 요소는 다시 사라지지 않는다
+@use "sass:math";
+@use "../../../../site/static/demo-tokens" as *;
+
+// ── 변수 3개 (변형은 이 셋만 바꾼다) ──
+$fade-ms: 600ms;          // 일어나는 데 걸리는 시간
+$easing:  $ease-out;
+$color:   #93a4ca;         // 주 강조면 — 진행 막대. $subject-blue 의 파스텔 판 (blog-design 신규 편 색감)
+$rise-px: 8px;            // 등장 전 아래로 내려간 거리. 변형 s02: 8 → 28
+
+// 흰 면과 무채색 글자 (543 골격과 같은 판)
+$ink:       #1d1c1a;
+$ink-soft:  #5c5a56;
+$ink-mute:  #8a8780;
+$line:      #e6e4df;
+$panel:     #f1f0ec;
+$color-ink: $subject-blue-deep;   // 강조 계열 글자 — 흰 면 위 킥커
+$color-soft: #dbe6fd;             // 강조색의 연한 판 — 카드 아이콘 받침
+
+// 관찰 지점 — 뷰포트 아래에서 10% 위 (IntersectionObserver rootMargin '0px 0px -10% 0px')
+$observe: 90%;
+// 시연 시계 — 2 초 안에 스크롤(200~1500ms) 과 끝 상태(1500~2000ms) 를 넣는다
+$scroll-from: 200ms;
+$scroll-to: 1500ms;
+$loop-ms: 2000ms;
+$travel: 308px;   // 스크롤 총 이동 = 내용 높이 − 창 높이. JS 도 같은 식으로 실측해 상태 줄에 쓴다 (글꼴 내림으로 1~4px 까지 다를 수 있다 — 기본 글꼴에서 312px)
+
+@include stage($subject-cream);
+
+// ── 무대 골격 ──
+.sr {
+  position: relative;
+  width: min(92vw, calc(160vh - 12.8vw));
+  aspect-ratio: 480 / 300;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.sr__in {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 480px;
+  height: 300px;
+  transform-origin: 0 0;
+}
+
+.sr__pad {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.sr__pad:focus-visible {
+  outline: 3px solid $subject-ink;
+  outline-offset: -3px;
+}
+
+// ── 스크롤 창 — 이 안에서만 내용이 보인다 (관찰 지점 = 창 아래에서 10% 위) ──
+.sr__win {
+  position: absolute;
+  left: $sp-4;
+  top: $sp-4;
+  width: 448px;
+  height: 200px;
+  border-radius: $r-card;
+  background: $panel;
+  overflow: hidden;
+  box-shadow: 0 1px 0 $line;
+}
+
+// 관찰 지점 — 요소의 아래쪽이 이 선을 넘으면 일어난다. 선 아래 10% 는 아직 '보이지 않는' 구간이다
+.sr__line {
+  position: absolute;
+  left: 0;
+  top: $observe;
+  width: 100%;
+  height: 0;
+  border-top: 2px dashed $ink-mute;
+  z-index: 2;
+}
+
+.sr__line-tag {
+  position: absolute;
+  right: $sp-2;
+  top: -20px;
+  padding: 0 $sp-1;
+  border-radius: $r-xs;
+  background: $ink-mute;
+  color: $stage-paper;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+// 스크롤 시계 — 내용을 위로 올린다. 진짜 페이지에서는 사용자가 스크롤한다
+.sr__scroller {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  padding: 160px $sp-4 60px;
+  box-sizing: border-box;
+  animation: glide $loop-ms linear infinite;
+}
+
+@keyframes glide {
+  0%, #{math.percentage(math.div($scroll-from, $loop-ms))} { transform: translateY(0); }
+  #{math.percentage(math.div($scroll-to, $loop-ms))}, 100% { transform: translateY(-$travel); }
+}
+
+// ── 등장 — opacity 0 · 8 픽셀 아래에서 제자리로. 한 번 일어나면 끝 상태를 남긴다(both) ──
+// 진짜 규칙: .reveal 에서 .is-in 으로 갈 때 transition 이 일어난다 (IntersectionObserver 가 is-in 을 붙인다)
+.reveal {
+  opacity: 0;
+  transform: translateY($rise-px);
+  transition: opacity $fade-ms $easing, transform $fade-ms $easing;
+}
+
+.reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+// 시연 — 같은 움직임을 keyframes 로 그린다. delay 는 JS 가 요소 위치를 재서 계산한 값(--reveal-delay)
+.is-demo .reveal {
+  transition: none;
+  animation: reveal $fade-ms $easing both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY($rise-px); }
+  to   { opacity: 1; transform: none; }
+}
+
+// ── 내용 — 섹션 제목 + 기능 안내 카드 3 장 (세로 스택) ──
+.sr__h {
+  display: flex;
+  align-items: baseline;
+  gap: $sp-2;
+  height: 40px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: $ink;
+}
+
+.sr__h small {
+  font-size: 11px;
+  font-weight: 700;
+  color: $color-ink;
+}
+
+.sr__card {
+  display: flex;
+  align-items: center;
+  gap: $sp-3;
+  height: 72px;
+  margin-top: $sp-3;
+  padding: 0 $sp-3;
+  box-sizing: border-box;
+  border-radius: $r-sm;
+  background: $stage-paper;
+  box-shadow: 0 1px 0 $line;
+}
+
+.sr__ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: $r-control;
+  background: $color-soft;
+  color: $subject-blue-deep;
+}
+
+.sr__ic svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.sr__t {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  color: $ink;
+}
+
+.sr__d {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: $ink-soft;
+}
+
+// ── 창 아래 시연 대시보드 — 진행 막대·상태 줄·읽기 줄·버튼 ──
+.sr__meta {
+  position: absolute;
+  left: $sp-4;
+  top: 228px;
+  width: 448px;
+}
+
+.sr__bar {
+  position: relative;
+  height: $sp-1;
+  border-radius: $r-pill;
+  background: $panel;
+}
+
+// 진행 막대 — 스크롤 한 만큼 scaleX 로 찬다 (계산값: 올라간 픽셀 / 총 이동)
+.sr__bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: $r-pill;
+  background: $color;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  animation: bar $loop-ms linear infinite;
+}
+
+@keyframes bar {
+  0%, #{math.percentage(math.div($scroll-from, $loop-ms))} { transform: scaleX(0); }
+  #{math.percentage(math.div($scroll-to, $loop-ms))}, 100% { transform: scaleX(1); }
+}
+
+.sr__ticks {
+  position: relative;
+  height: 16px;
+}
+
+.sr__tick {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: $r-xs;
+  background: $ink-mute;
+}
+
+.sr__status,
+.sr__read {
+  margin: $sp-1 0 0;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.sr__status {
+  max-width: 364px;
+  overflow: hidden;
+  font-weight: 700;
+  color: $ink;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr__read {
+  color: $ink-mute;
+}
+
+.sr__ctrl {
+  position: absolute;
+  right: 0;
+  top: 20px;   // 상태 줄과 같은 줄 오른쪽
+}
+
+.sr__pause {
+  padding: 0 $sp-3;
+  border: 2px solid $subject-ink;
+  border-radius: $r-pill;
+  background: $subject-ink;
+  color: $subject-cream;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.sr__pause[aria-pressed="true"] {
+  background: $subject-cream;
+  color: $subject-ink;
+}
+
+.sr__pause:focus-visible {
+  outline: 3px solid $subject-ink;
+  outline-offset: 3px;
+}
+
+.sr__done {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// reduce — 숨기지 않는다. 전부 처음부터 보인 상태로 그린다
+@media (prefers-reduced-motion: reduce) {
+  .sr *,
+  .sr *::before,
+  .sr *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .sr__scroller {
+    transform: translateY(-$travel);
+  }
+
+  .sr__bar-fill {
+    transform: scaleX(1);
+  }
+}

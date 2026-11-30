@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta name="robots" content="noindex"><link rel="icon" type="image/png" sizes="32x32" href="https://godrichstory.com/static/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="https://godrichstory.com/static/favicon.png"><link rel="apple-touch-icon" href="https://godrichstory.com/static/apple-touch-icon.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文字の時間差 — 行ごとに時間差を置いた段落 — demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stage">
+<div class="ts is-demo" id="ts">
+  <div class="ts__in" data-role="inner">
+    <div class="ts__pad" data-role="pad" tabindex="0" role="application" aria-label="デモの舞台 — SpaceかEnterで一時停止、Rで最初から">
+      <blockquote class="ts__quote">
+        <span class="ts__mark" aria-hidden="true">“</span>
+        <span class="line" style="--i: 0">最初の画面は一度に全部を見せない</span>
+        <span class="line" style="--i: 1">見出しが先に来て、</span>
+        <span class="line" style="--i: 2">補足文が後に続く</span>
+        <span class="line" style="--i: 3">80 ミリ秒で十分だ</span>
+        <cite class="ts__by">最初の画面の作業ノート</cite>
+      </blockquote>
+      <div class="ts__meta">
+        <i class="ts__rail" aria-hidden="true"></i>
+        <div class="ts__dots" aria-hidden="true">
+          <i class="ts__dot" style="--i: 0"></i>
+          <i class="ts__dot" style="--i: 1"></i>
+          <i class="ts__dot" style="--i: 2"></i>
+          <i class="ts__dot" style="--i: 3"></i>
+        </div>
+        <span class="ts__gap" data-role="gap0" style="--i: 0" aria-hidden="true">70ms</span>
+        <span class="ts__gap" data-role="gap1" style="--i: 1" aria-hidden="true">70ms</span>
+        <span class="ts__gap" data-role="gap2" style="--i: 2" aria-hidden="true">70ms</span>
+        <p class="ts__status" data-role="status" aria-live="off">場面の準備</p>
+        <p class="ts__read" data-role="read" aria-hidden="true">行ごとに 70 ミリ秒ずつ遅れて始まり上から下へ読める</p>
+        <div class="ts__ctrl">
+          <button class="ts__pause" data-role="pause" type="button" aria-pressed="false">一時停止</button>
+        </div>
+      </div>
+      <p class="ts__done" data-role="done" role="status" aria-live="polite"></p>
+      <i class="clk" data-role="clk" aria-hidden="true"></i>
+    </div>
+  </div>
+</div>
+</main>
+<script>
+(function () {
+    var root = document.getElementById('ts');
+    if (!root) { return; }
+    // ── 547-03 글자 시차 — 行ごとに animation-delay: calc(줄 번호 × 시차). 위에서 아래로 차례로 읽힌다.
+    //    진짜 페이지에는 이 스크립트가 없다. 여기는 격자 안에서 2 초마다 다시 읽어 보여 주고
+    //    상태 줄에 계산값(지금 줄·다음 줄까지 남은 시간) 을 적는 시연 장치다.
+    var LOOP_MS = 2000;     // 시연 주기 — style.scss 의 $loop-ms
+    var T_START = 200;      // 첫 줄 지연 — $t-start
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var q = function (role) { return root.querySelector('[data-role="' + role + '"]'); };
+    var inner = q('inner');
+    var pad = q('pad');
+    var statusP = q('status');
+    var pauseBtn = q('pause');
+    var doneP = q('done');
+    var clkEl = q('clk');
+    var lines = Array.prototype.slice.call(root.querySelectorAll('.line'));
+    var onceEls = Array.prototype.slice.call(root.querySelectorAll('.line, .ts__dot, .ts__by'));
+    var gaps = [q('gap0'), q('gap1'), q('gap2')];
+    if (!inner || !pad || !statusP || !pauseBtn || !doneP || !clkEl || lines.length !== 4) { return; }
+    var lastStatus = '';
+    var paused = false;
+    var raf = 0;
+    var clock = null;
+    var prevT = 0;
+    // stagger — 첫 줄과 둘째 줄의 지연 차이. 스타일시트의 $stagger-ms 를 그대로 읽는다 (변형 s03: 220)
+    function staggerMs() {
+        var a = lines[0].getAnimations()[0];
+        var b = lines[1].getAnimations()[0];
+        if (a && b && a.effect && b.effect) {
+            return Math.round(Number(b.effect.getComputedTiming().delay) - Number(a.effect.getComputedTiming().delay));
+        }
+        return 70;
+    }
+    function lineMs() {
+        var a = lines[0].getAnimations()[0];
+        return a && a.effect ? Math.round(Number(a.effect.getComputedTiming().duration)) : 520;
+    }
+    function fit() {
+        var k = root.clientWidth / 480;
+        inner.style.transform = 'scale(' + k + ')';
+    }
+    function setStatus(s) {
+        if (s !== lastStatus) { statusP.textContent = s; lastStatus = s; }
+    }
+    function allAnims() { return pad.getAnimations({ subtree: true }); }
+    // 요약 문구(보조기기용) — 시차 값은 스타일시트에서 읽는다
+    var SUMMARY = '行ごとに ' + staggerMs() + ' ミリ秒ずつ遅れて始まり上から下へ読める';
+    function setPaused(p) {
+        paused = p;
+        pauseBtn.setAttribute('aria-pressed', p ? 'true' : 'false');
+        var all = allAnims();
+        for (var i = 0; i < all.length; i += 1) { if (p) { all[i].pause(); } else { all[i].play(); } }
+        doneP.textContent = SUMMARY;
+    }
+    // 시연 시계가 한 바퀴 돌면 한 번만 도는 애니메이션(줄·점·필자) 을 0 으로 되돌려 다시 읽는다
+    function replay() {
+        for (var i = 0; i < onceEls.length; i += 1) {
+            var list = onceEls[i].getAnimations();
+            for (var j = 0; j < list.length; j += 1) {
+                list[j].currentTime = 0;
+                if (paused) { list[j].pause(); } else { list[j].play(); }
+            }
+        }
+    }
+    function tick() {
+        if (!clock) { clock = clkEl.getAnimations()[0]; }
+        if (clock) {
+            var t = Number(clock.currentTime);
+            if (isFinite(t)) {
+                var st = staggerMs();
+                var dur = lineMs();
+                // 지금 줄 = 아직 끝나지 않은 첫 줄. 계산: 경과 − 지연 × 줄 번호 가 지속 시간보다 작은 줄
+                var idx = -1;
+                var since = 0;
+                for (var i = 0; i < lines.length; i += 1) {
+                    var p = t - T_START - i * st;
+                    if (p < dur) { idx = i; since = p; break; }
+                }
+                // 상태 줄 — 시계에서 읽은 값으로 지금 줄과 남은 시간을 적는다
+                if (idx < 0) {
+                    setStatus('4 行すべて読めた · 最終行の終わり ' + (T_START + 3 * st + dur) + 'ms · 間隔 ' + st + 'ms');
+                } else if (since < 0) {
+                    setStatus((idx + 1) + ' / 4 行 · 始まるまで ' + Math.round(-since) + 'ms · 間隔 ' + st + 'ms');
+                } else {
+                    setStatus((idx + 1) + ' / 4 行 · 読み取り中 ' + Math.round(since) + 'ms / ' + dur + 'ms · 間隔 ' + st + 'ms');
+                }
+                if (t < prevT - 400 && !paused) { replay(); }   // 시계가 주기 끝에서 0 으로 돌아왔다 — 한 번째 재생을 되돌린다
+                prevT = t;
+            }
+        }
+        raf = requestAnimationFrame(tick);
+    }
+    pauseBtn.addEventListener('click', function () { setPaused(!paused); });
+    pad.addEventListener('keydown', function (ev) {
+        if (ev.target === pauseBtn) { return; }
+        if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); setPaused(!paused); }
+        else if (ev.key === 'r' || ev.key === 'R') { setPaused(false); replay(); }
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { setPaused(true); } });
+    window.addEventListener('resize', fit);
+    fit();
+    doneP.textContent = SUMMARY;
+    var label = staggerMs() + 'ms';
+    for (var g = 0; g < gaps.length; g += 1) { if (gaps[g]) { gaps[g].textContent = label; } }
+    if (reduced) {
+        // reduce — 움직임 없이 전부 읽힌 상태로 그린다
+        setStatus('動きなしで 4 行をすべて表示 · 間隔 ' + staggerMs() + 'ms');
+        return;
+    }
+    raf = requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
