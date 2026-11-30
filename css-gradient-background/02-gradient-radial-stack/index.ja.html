@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta name="robots" content="noindex"><link rel="icon" type="image/png" sizes="32x32" href="https://godrichstory.com/static/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="https://godrichstory.com/static/favicon.png"><link rel="apple-touch-icon" href="https://godrichstory.com/static/apple-touch-icon.png">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>円形の重ね - 二枚が交わる場所 — demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stage" id="stage">
+  <div class="ez is-demo" id="ez">
+    <div class="blob blob-a" aria-hidden="true"></div>
+    <div class="blob blob-b" aria-hidden="true"></div>
+
+    <form class="card" onsubmit="return false">
+      <p class="lock"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,96V208a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8H208A8,8,0,0,1,216,96Z" opacity="0.2"/><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></svg>おかえりなさい</p>
+      <h1>ログイン</h1>
+      <label class="field">
+        <span class="label">メールアドレス</span>
+        <input class="input" type="email" autocomplete="off" value="hari@godrichstory.com">
+      </label>
+      <button class="btn" type="submit">続ける</button>
+    </form>
+
+    <p class="readout" data-role="gap"><span class="val">42%</span> <span class="unit">重なり幅</span></p>
+  </div>
+</main>
+<script>
+(function () {
+  var ez = document.getElementById('ez');
+  var a = ez.querySelector('.blob-a');
+  var b = ez.querySelector('.blob-b');
+  var card = ez.querySelector('.card');
+  var gapEl = ez.querySelector('[data-role="gap"] .val');
+  var mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var raf = 0;
+  // 장 크기 (%) - style.scss 의 $blob-a·$blob-b 와 같은 값
+  var BLOB_A = 62, BLOB_B = 58;
+  // 원 중심 (무대 %) - style.scss 의 radial-gradient at 값과 같다
+  var POS_A = { x: 20, y: 20 }, POS_B = { x: 80, y: 80 };
+
+  // --- 원 두 장의 현재 중심 (px) --------------------------------------------
+  // 시연은 CSS keyframes (translate) 가 움직인다 - JS 는 그 결과 행렬을 읽어 쓴다 (레이아웃 재계산 없음)
+  function center(el, pos) {
+    var m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return { x: ez.clientWidth * pos.x / 100 + m.e, y: ez.clientHeight * pos.y / 100 + m.f };
+  }
+  // --- 카드 그림자 = 두 장의 위치에서 계산한 근사값 --------------------------
+  // 장 하나가 카드에 드리우는 그림자: 방향은 장 중심 -> 카드 중심(장의 반대쪽으로 김),
+  // 색은 장 색, 세기는 장이 카드에 가까울수록 진하다
+  function paint() {
+    var ca = center(a, POS_A), cb = center(b, POS_B);
+    // 카드 중심 - translate(-50%,-50%) 가 적용된 뒤의 자리 (offsetLeft 는 변환 전 값이다)
+    var cr = card.getBoundingClientRect(), zr = ez.getBoundingClientRect();
+    var cx = cr.left - zr.left + cr.width / 2;
+    var cy = cr.top - zr.top + cr.height / 2;
+    function shadow(c) {
+      var dx = cx - c.x, dy = cy - c.y;
+      var d = Math.sqrt(dx * dx + dy * dy) || 1;
+      var k = Math.max(0, Math.min(1, 1 - (d - 40) / 220));  // 40px 안은 1, 260px 밖은 0
+      return { dx: (dx / d) * 16 * k, dy: (dy / d) * 16 * k, k: k };
+    }
+    var sa = shadow(ca), sb = shadow(cb);
+    var near = Math.max(sa.k, sb.k);   // 가까운 장 쪽 그림자가 지배한다
+    var gray = (0.18 * (1 - 0.6 * near)).toFixed(3);
+    ez.style.setProperty('--sh-a', sa.dx.toFixed(1) + 'px ' + sa.dy.toFixed(1) + 'px 26px rgba(255, 196, 159, ' + (0.7 * sa.k).toFixed(3) + ')');
+    ez.style.setProperty('--sh-b', sb.dx.toFixed(1) + 'px ' + sb.dy.toFixed(1) + 'px 26px rgba(166, 219, 255, ' + (0.7 * sb.k).toFixed(3) + ')');
+    ez.style.setProperty('--sh-gray', '0 12px 24px rgba(29, 28, 26, ' + gray + ')');
+    // 읽기 패널 - 重なり幅: 두 원 반지름의 합에서 두 중심 사이 거리를 뺀 값 (무대 폭 %)
+    // 반지름 = blob% × (중심에서 가장 먼 모서리까지 거리) - CSS 원형 그라디언트 기본(farthest-corner)
+    var w = ez.clientWidth, h = ez.clientHeight;
+    var rA = farthest(ca, w, h) * BLOB_A / 100, rB = farthest(cb, w, h) * BLOB_B / 100;
+    var dab = Math.sqrt((ca.x - cb.x) * (ca.x - cb.x) + (ca.y - cb.y) * (ca.y - cb.y));
+    var overlap = (rA + rB - dab) / w * 100;
+    gapEl.textContent = overlap.toFixed(0) + '%';
+    raf = requestAnimationFrame(paint);
+  }
+
+  function farthest(c, w, h) {
+    var dx = Math.max(c.x, w - c.x), dy = Math.max(c.y, h - c.y);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+
+  if (!mq.matches) {
+    raf = requestAnimationFrame(paint);
+  }
+
+  ez.addEventListener('pointerenter', function () { ez.classList.remove('is-demo'); });
+  ez.addEventListener('pointerleave', function () {
+    if (!mq.matches) ez.classList.add('is-demo');
+  });
+  ez.addEventListener('focusin', function () { ez.classList.remove('is-demo'); });
+  ez.addEventListener('focusout', function () {
+    if (!mq.matches) ez.classList.add('is-demo');
+  });
+})();
+</script>
+</body>
+</html>
